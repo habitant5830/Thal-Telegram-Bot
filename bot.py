@@ -1,4 +1,5 @@
-from html import escape
+from html import escape, unescape
+from html.parser import HTMLParser
 import os
 import feedparser
 import sqlite3
@@ -180,6 +181,23 @@ def get_recent_entries(parsed_feed, cutoff):
         if published_at >= cutoff:
             yield entry
 
+class SummaryParser(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts = []
+
+    def handle_data(self, data):
+        self.parts.append(data)
+
+
+def clean_summary(value):
+    parser = SummaryParser()
+    parser.feed(value)
+    parser.close()
+
+    text = " ".join(parser.parts)
+    return " ".join(unescape(text).split())
+
 def format_article(entry, source):
     title = escape(entry.get("title", "Untitled article").strip())
     link = entry.get("link", "").strip()
@@ -187,18 +205,14 @@ def format_article(entry, source):
     if not link:
         return None
 
-    summary = entry.get("summary", "").strip()
+    summary = clean_summary(entry.get("summary", ""))
 
-    summary = escape(summary)
-
-    if summary:
-        summary = " ".join(summary.split())
-
-        if len(summary) > 300:
-            summary = summary[:297].rsplit(" ", 1)[0] + "..."
+    if len(summary) > 300:
+        summary = summary[:297].rsplit(" ", 1)[0] + "..."
 
     source = escape(source or "Linux & Open Source")
-    
+    safe_link = escape(link, quote=True)
+
     lines = [
         f"📰 <b>{title}</b>",
         "",
@@ -206,9 +220,12 @@ def format_article(entry, source):
     ]
 
     if summary:
-        lines.extend(["", summary])
+        lines.extend(["", escape(summary)])
 
-    lines.extend(["", f'🔗 <a href="{link}">Read full article</a>'])
+    lines.extend([
+        "",
+        f'🔗 <a href="{safe_link}">Read full article</a>'
+    ])
 
     return "\n".join(lines)
 
